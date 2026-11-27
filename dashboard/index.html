@@ -22,21 +22,24 @@
   <section class="model" id="model">
     <h2>How the radar ranks</h2>
     <p><strong>Implied value = TVL × category multiple × growth factor × age factor.</strong>
-    Growth uses the snapshot's own 7-day TVL change, clamped to ±25%. Age uses how long
-    DefiLlama has tracked the protocol with no token recorded — a long pre-token record scores
-    higher. The multiples are set by category, never by name, and every figure comes from the
-    sealed snapshot. A protocol here <em>records no token</em>; that is DefiLlama's record, not
-    proof it has none.</p>
-    <p class="note">Snapshot: <span id="asof"></span> · Watchlist floor $50,000,000 TVL · Board covers all 40 watchlist protocols plus 158 early ones below the floor.</p>
+    The multiple is <em>fitted, not picked</em>: the median market-cap/TVL ratio of the
+    snapshot's live-token protocols in the same category (five or more peers), or the median
+    over all live protocols when a category has fewer. Growth is a log scale on the snapshot's
+    own 7-day TVL change, so a protocol up 160% in a week scores clearly above a flat one
+    without letting one wild print decide the board. Age is how long DefiLlama has tracked the
+    protocol with no token recorded. Every figure comes from the sealed snapshot; no protocol
+    name is ever special-cased. A protocol here <em>records no token</em>; that is DefiLlama's
+    record, not proof it has none.</p>
+    <p class="note">Snapshot: <span id="asof"></span> · Watchlist floor $50,000,000 TVL · <span id="board-cover"></span></p>
   </section>
 
   <section class="controls">
     <label>Search <input id="q" type="search" placeholder="protocol name or slug…"></label>
     <label>Show
       <select id="filter">
-        <option value="all">All 198 candidates</option>
-        <option value="watchlist">Watchlist only (40)</option>
-        <option value="below">Below the $50M floor (138)</option>
+        <option value="all">All candidates</option>
+        <option value="watchlist">Watchlist only</option>
+        <option value="below">Below the $50M floor</option>
         <option value="top">Top 25 by implied value</option>
       </select>
     </label>
@@ -49,6 +52,7 @@
         <option value="tvl">TVL</option>
         <option value="growth">7-day growth</option>
         <option value="age">Age (days tracked)</option>
+        <option value="odds">Peers with a token</option>
       </select>
     </label>
     <span class="count" id="count"></span>
@@ -61,11 +65,29 @@
       <tr>
         <th class="num">#</th><th>Protocol</th><th>Category</th><th>Chains</th>
         <th class="num">TVL</th><th class="num">7d</th><th class="num">Age</th>
+        <th class="num">Peers w/ token</th>
         <th class="num">Implied value</th><th></th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
+
+  <section class="fit" id="fit">
+    <h2>The fitted multiples — median market cap / TVL of live peers</h2>
+    <table class="fit-table" id="fit-table">
+      <thead><tr><th>Category</th><th class="num">Live peers</th><th class="num">Median mcap / TVL</th><th class="num">Multiple used</th></tr></thead>
+      <tbody id="fit-rows"></tbody>
+    </table>
+    <p class="note" id="fit-note"></p>
+    <h3>What the live record can and cannot tell us</h3>
+    <p class="note" id="heldout-note"></p>
+    <p class="note">Data notes: one live protocol records a market cap of −1 (autofinance) and is
+    left out of the fit — a market cap cannot be negative. Twenty candidates hold $50M or
+    more of TVL yet are not on the watchlist: the watchlist rule also excludes products of a
+    protocol whose token already trades, and the snapshot does not name parents, so the board
+    carries them as candidates but never calls them watchlist. Two candidates report no
+    7-day change and seven report no listing date; both count as stated in the model.</p>
+  </section>
 
   <section class="live">
     <h2>Already trading — set aside, not ranked</h2>

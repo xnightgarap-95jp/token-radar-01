@@ -1,4 +1,4 @@
-// Token Launch Radar — board rendering, filters, sorting and detail view.
+// Token Launch Radar v2 — board rendering, filters, sorting and detail view.
 // All data comes from window.RADAR, written by main.ts from the sealed snapshot.
 // The page makes no network request: it only reads that one local data file.
 
@@ -7,10 +7,11 @@
   var data = window.RADAR;
   if (!data) {
     document.getElementById('rows').innerHTML =
-      '<tr><td colspan="9">No radar data loaded.</td></tr>';
+      '<tr><td colspan="10">No radar data loaded.</td></tr>';
     return;
   }
   var rows = data.rows.slice();
+  var fit = data.fit;
   var params = new URLSearchParams(window.location.search);
   var selected = null;
 
@@ -41,6 +42,40 @@
     '<div class="stat"><b>' + money(rows[0].implied_value_usd) + '</b><span>top implied value</span></div>';
   document.getElementById('asof').textContent = data.as_of;
 
+  // Board coverage line and filter labels, counted from the board itself
+  // so the page never states a count the data does not support.
+  var belowCount = rows.filter(function (r) { return !r.on_watchlist && r.tvl_usd < data.floor_usd; }).length;
+  document.getElementById('board-cover').textContent =
+    'Board covers all ' + watchCount + ' watchlist protocols plus ' + (rows.length - watchCount) +
+    ' early ones below the floor.';
+  var filterSel = document.getElementById('filter');
+  filterSel.options[0].textContent = 'All ' + rows.length + ' candidates';
+  filterSel.options[1].textContent = 'Watchlist only (' + watchCount + ')';
+  filterSel.options[2].textContent = 'Below the $50M floor (' + belowCount + ')';
+
+  // Fitted multiples table: only categories the board actually ranks, best multiple first.
+  var fitCats = {};
+  rows.forEach(function (r) { fitCats[r.category || 'Uncategorised'] = true; });
+  var fitRows = fit.table
+    .filter(function (t) { return fitCats[t.category]; })
+    .sort(function (a, b) { return b.used - a.used; });
+  document.getElementById('fit-rows').innerHTML = fitRows.map(function (t) {
+    return '<tr><td>' + esc(t.category) + '</td><td class="num">' + t.live_n + '</td>' +
+      '<td class="num">' + t.median.toFixed(3) + '</td><td class="num">' + t.used.toFixed(3) + '</td></tr>';
+  }).join('');
+  document.getElementById('fit-note').textContent =
+    'Fitted from ' + fit.live_n + ' live-token protocols in this snapshot. A category median is used ' +
+    'only with five or more live peers; otherwise the overall median of ' + fit.overall_median.toFixed(3) +
+    ' stands in, so one thin category cannot set its own multiple. Multiples are capped at 1.000.';
+  document.getElementById('heldout-note').textContent =
+    'Checked twice, not asserted once: fitting on half the live protocols and scoring the other half, ' +
+    'the category-median rule misses by ×' + fit.held_out[0].category_error + ' against ×' +
+    fit.held_out[0].baseline_error + ' for the overall median (' + fit.held_out[0].direction + '), and by ×' +
+    fit.held_out[1].category_error + ' against ×' + fit.held_out[1].baseline_error + ' (' +
+    fit.held_out[1].direction + '). Regressing log(market cap / TVL) on growth and age gives R² = ' +
+    fit.regression_r2 + ', so neither slope is fitted: growth and age enter as the bounded terms ' +
+    'above, and the board ranks by the conditional median while showing how wide individual ratios run.';
+
   // Category filter options, biggest categories first.
   var catCount = {};
   rows.forEach(function (r) {
@@ -64,13 +99,13 @@
     var out = rows.filter(function (r) {
       if (q && r.name.toLowerCase().indexOf(q) === -1 && r.slug.indexOf(q) === -1) return false;
       if (filter === 'watchlist' && !r.on_watchlist) return false;
-      if (filter === 'below' && r.on_watchlist) return false;
+      if (filter === 'below' && (r.on_watchlist || r.tvl_usd >= data.floor_usd)) return false;
       if (filter === 'top' && r.rank > 25) return false;
       if (cat && (r.category || 'Uncategorised') !== cat) return false;
       return true;
     });
     var sort = document.getElementById('sort').value;
-    var key = { value: 'implied_value_usd', tvl: 'tvl_usd', growth: 'change_7d', age: 'age_days' }[sort];
+    var key = { value: 'implied_value_usd', tvl: 'tvl_usd', growth: 'change_7d', age: 'age_days', odds: 'token_odds' }[sort];
     out.sort(function (a, b) {
       var av = a[key] === null || a[key] === undefined ? -Infinity : a[key];
       var bv = b[key] === null || b[key] === undefined ? -Infinity : b[key];
@@ -85,6 +120,9 @@
     var el = document.getElementById('detail');
     var change = row.change_7d === null ? 'not reported' : (row.change_7d > 0 ? '+' : '') + row.change_7d.toFixed(2) + '%';
     var steps = row.farm_steps.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('');
+    var status = row.on_watchlist
+      ? 'Yes — watchlist'
+      : (row.tvl_usd >= data.floor_usd ? 'No — not on the watchlist' : 'No — below the floor');
     el.innerHTML =
       '<button class="close" id="close-detail">Close ✕</button>' +
       '<h2>' + esc(row.name) + '</h2>' +
@@ -95,10 +133,12 @@
       '<div class="cell"><b>' + money(row.tvl_usd) + '</b><span>TVL</span></div>' +
       '<div class="cell"><b>' + change + '</b><span>TVL change, 7 days</span></div>' +
       '<div class="cell"><b>' + row.age_days + ' days</b><span>tracked with no token recorded</span></div>' +
-      '<div class="cell"><b>' + (row.on_watchlist ? 'Yes — watchlist' : 'No — below the floor') + '</b><span>watchlist status</span></div>' +
+      '<div class="cell"><b>' + Math.round(row.token_odds * 100) + '%</b><span>of ' + row.odds_peers + ' peers in this category record a token</span></div>' +
+      '<div class="cell"><b>' + status + '</b><span>watchlist status</span></div>' +
       '</div>' +
       '<p class="formula">Why it ranks here: ' + money(row.tvl_usd) + ' TVL × ' + row.multiple +
-      ' (' + esc(row.category || 'uncategorised') + ' multiple) × ' + row.growth_factor +
+      ' (fitted ' + esc(row.category || 'uncategorised') + ' multiple, median of ' + row.multiple_n +
+      ' live peer' + (row.multiple_n === 1 ? '' : 's') + (row.multiple_n >= 5 ? '' : ' — too few peers, overall median used') + ') × ' + row.growth_factor +
       ' (growth) × ' + row.age_factor + ' (age) = ' + moneyFull(row.implied_value_usd) + '.</p>' +
       '<h3>How to farm it</h3><ol>' + steps + '</ol>' +
       '<p class="formula">This protocol records no token in the snapshot — that is DefiLlama\u2019s record, ' +
@@ -122,7 +162,9 @@
         : '<span class="' + (r.change_7d >= 0 ? 'up' : 'down') + '">' + (r.change_7d > 0 ? '+' : '') + r.change_7d.toFixed(1) + '%</span>';
       var badge = r.on_watchlist
         ? '<span class="badge">WATCHLIST</span>'
-        : '<span class="badge below">BELOW FLOOR</span>';
+        : (r.tvl_usd >= data.floor_usd
+          ? '<span class="badge notlist">NOT ON WATCHLIST</span>'
+          : '<span class="badge below">BELOW FLOOR</span>');
       return '<tr data-slug="' + esc(r.slug) + '"' + (selected && selected.slug === r.slug ? ' class="selected"' : '') + '>' +
         '<td class="num">' + r.rank + '</td>' +
         '<td><span class="name">' + esc(r.name) + '</span>' + badge + '<br><span class="slug">' + esc(r.slug) + '</span></td>' +
@@ -131,11 +173,12 @@
         '<td class="num">' + money(r.tvl_usd) + '</td>' +
         '<td class="num">' + change + '</td>' +
         '<td class="num">' + r.age_days + 'd</td>' +
+        '<td class="num">' + Math.round(r.token_odds * 100) + '%</td>' +
         '<td class="num value">' + money(r.implied_value_usd) + '</td>' +
         '<td><button type="button" data-detail="' + esc(r.slug) + '">Farm plan →</button></td>' +
         '</tr>';
     }).join('');
-    document.getElementById('rows').innerHTML = html || '<tr><td colspan="9">No protocols match.</td></tr>';
+    document.getElementById('rows').innerHTML = html || '<tr><td colspan="10">No protocols match.</td></tr>';
   }
 
   document.getElementById('rows').addEventListener('click', function (ev) {
